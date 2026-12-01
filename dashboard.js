@@ -1,68 +1,4 @@
 // ==========================================
-// LIVE CURRENCY & MARGIN CONTROL (open.er-api.com)
-// ==========================================
-const DEFAULT_PHP_RATE = 14.8;
-const DEFAULT_BANK_MARGIN = 0.15;
-
-let midMarketPhpRate = parseFloat(localStorage.getItem('pitaka-rate')) || DEFAULT_PHP_RATE;
-let bankMargin = (() => {
-  const saved = parseFloat(localStorage.getItem('pitaka-margin'));
-  return (!isNaN(saved) && saved >= 0) ? saved : DEFAULT_BANK_MARGIN;
-})();
-
-function getEffectiveRate() {
-  const base = (midMarketPhpRate > 0)
-    ? midMarketPhpRate
-    : ((typeof livePhpRate !== 'undefined' && livePhpRate > 0) ? livePhpRate : DEFAULT_PHP_RATE);
-  return Math.max(0.0001, base - bankMargin);
-}
-
-function syncGlobalLiveRate() {
-  const effective = getEffectiveRate();
-  if (typeof livePhpRate !== 'undefined') {
-    livePhpRate = effective;
-  }
-  return effective;
-}
-
-function setBankMargin(newMargin) {
-  const val = parseFloat(newMargin);
-  bankMargin = (!isNaN(val) && val >= 0) ? val : 0;
-  localStorage.setItem('pitaka-margin', bankMargin);
-  syncGlobalLiveRate();
-  if (typeof renderDashboard === 'function') renderDashboard();
-}
-
-async function fetchLiveCurrencyRate() {
-  try {
-    const response = await fetch('https://open.er-api.com/v6/latest/SAR');
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const data = await response.json();
-    if (data && data.rates && data.rates.PHP > 0) {
-      midMarketPhpRate = parseFloat(data.rates.PHP);
-      localStorage.setItem('pitaka-rate', midMarketPhpRate);
-      syncGlobalLiveRate();
-      if (typeof renderDashboard === 'function') renderDashboard();
-    }
-  } catch (error) {
-    console.warn('Error fetching live rate, using saved/default rate:', error);
-    syncGlobalLiveRate();
-  }
-}
-
-// Keep in sync if rate or margin changes in another open tab (e.g. Pitaka)
-window.addEventListener('storage', (e) => {
-  if (e.key === 'pitaka-rate' || e.key === 'pitaka-margin') {
-    const r = parseFloat(localStorage.getItem('pitaka-rate'));
-    if (!isNaN(r) && r > 0) midMarketPhpRate = r;
-    const m = parseFloat(localStorage.getItem('pitaka-margin'));
-    if (!isNaN(m) && m >= 0) bankMargin = m;
-    syncGlobalLiveRate();
-    if (typeof renderDashboard === 'function') renderDashboard();
-  }
-});
-
-// ==========================================
 // DASHBOARD LOGIC (12-Month Forecaster)
 // ==========================================
 
@@ -95,7 +31,6 @@ function renderDashboard() {
 
   // 1. Fetch the user's budget limit from the input
   const budgetLimit = parseFloat(document.getElementById('budgetLimitInput').value) || 0;
-  const safeRate = getEffectiveRate();
 
   let dateCursor = new Date();
   dateCursor.setMonth(dateCursor.getMonth() - 1); // Start from Last Month
@@ -136,6 +71,7 @@ function renderDashboard() {
       })
       .reduce((sum, alw) => {
         let sheetPHP = parseFloat(alw["Total PHP"] || 0);
+        let safeRate = (typeof livePhpRate !== 'undefined' && livePhpRate > 0) ? livePhpRate : 14.8;
         let accurateSAR = sheetPHP / safeRate;
         return sum + accurateSAR;
       }, 0);
@@ -187,7 +123,7 @@ function openMonthSummary(displayMonth, totalIncomeSAR, totalExpSAR, totalLoanSA
     const monthNum = new Date(Date.parse(monthName +" 1, 2026")).getMonth() + 1;
     const targetMonthStr = `${year}-${String(monthNum).padStart(2, '0')}`;
 
-    const safeRate = getEffectiveRate();
+    const safeRate = (typeof livePhpRate !== 'undefined' && livePhpRate > 0) ? livePhpRate : 14.8;
     
     // Calculate New Balance directly from the passed Dashboard numbers
     const newBalance = totalIncomeSAR - totalExpSAR - totalLoanSAR - totalAlwSAR;
@@ -249,7 +185,7 @@ const filterByMonth = (item) => {
 function openCategoryOverview(type) {
     const monthStr = activeBrowserMonth; 
     const displayMonth = document.getElementById('currentBrowserMonthDisplay').innerText;
-    const safeRate = getEffectiveRate();
+    const safeRate = (typeof livePhpRate !== 'undefined' && livePhpRate > 0) ? livePhpRate : 14.8;
 
     let title = `${displayMonth} Overview`;
     let htmlContent = "";
@@ -407,8 +343,8 @@ function updateBillsOverview(expensesData, loansData, targetMonthStr) {
     let paidCount = 0; let paidSar = 0; let paidPhp = 0;
     let unpaidCount = 0; let unpaidSar = 0; let unpaidPhp = 0;
 
-    // Use your global live exchange rate (with margin)
-    const safeRate = getEffectiveRate();
+    // Use your global live exchange rate
+    const safeRate = (typeof livePhpRate !== 'undefined' && livePhpRate > 0) ? livePhpRate : 14.8;
 
     // 1. EXACT DASHBOARD MATH: Convert YYYY-MM into an integer
     const parseMonth = (mStr) => parseInt(mStr.split('-')[0]) * 12 + parseInt(mStr.split('-')[1]);
@@ -493,7 +429,3 @@ function openBillsOverviewModal(type) {
     // Open the popup modal
     openModal('billsOverviewModal');
 }
-
-// Fetch live mid-market rate on load and apply margin
-syncGlobalLiveRate();
-fetchLiveCurrencyRate();
